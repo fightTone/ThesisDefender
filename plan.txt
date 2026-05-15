@@ -1,0 +1,16 @@
+
+
+
+
+lets create a flask app that connect to ollama api and we can choose from ollama list
+
+now the features are
+1. we allow the user to open pdf even books pdf 
+2. whenever we ask question about the pdf it will return Page number of that part of the answer it will return what chapter and what section is it as supporting details. then AI will give also its take about the answer and how it will defend the paper properly base on what it find out and then highlight those parts and in the chat it will be reference when we click the href where it is referenced
+3. it cannot only take one, it will take depending on how many parts of the paper or pdf the user want to extract to defend that question
+
+we can call it thesis defender
+
+can you suggest better thins for this ? can we add voice transcription for the panelist after we make it working using a chat?
+
+so for the interface lets just use a floating chat but still we can continue chatting like open and close 

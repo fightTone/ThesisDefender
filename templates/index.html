@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thesis Defender</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f0f0f; color: #e0e0e0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        .topbar { background: #1a1a2e; padding: 10px 20px; display: flex; align-items: center; gap: 14px; border-bottom: 1px solid #2a2a3e; }
+        .topbar h1 { font-size: 17px; color: #7c83ff; white-space: nowrap; }
+        .topbar select { background: #2a2a3e; color: #e0e0e0; border: 1px solid #3a3a4e; padding: 7px 11px; border-radius: 6px; font-size: 13px; }
+        .topbar .status { margin-left: auto; font-size: 12px; color: #888; }
+        .upload-btn { background: #2a2a3e; color: #e0e0e0; border: 1px solid #3a3a4e; padding: 7px 11px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .main { flex: 1; display: flex; overflow: hidden; }
+        .upload-area { flex: 1; display: flex; align-items: center; justify-content: center; }
+        .pdf-panel { flex: 1; overflow-y: auto; background: #1e1e1e; padding: 10px 0; }
+        .page-container { position: relative; margin: 6px auto; width: fit-content; }
+        .page-container canvas { display: block; box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+        .page-label { text-align: center; font-size: 11px; color: #555; padding: 3px 0; }
+        .highlight-overlay { position: absolute; background: rgba(124,131,255,0.25); border: 2px solid rgba(124,131,255,0.6); border-radius: 3px; pointer-events: none; z-index: 10; transition: background 0.3s; }
+        .highlight-overlay.active { background: rgba(255,200,50,0.4); border-color: rgba(255,200,50,0.8); }
+        .text-highlight { position: absolute; background: rgba(124,131,255,0.3); pointer-events: none; z-index: 10; border-radius: 2px; transition: background 0.3s; }
+        .text-highlight.active { background: rgba(255,200,50,0.5); }
+        .chat-side { width: 440px; min-width: 340px; display: flex; flex-direction: column; border-left: 1px solid #2a2a3e; background: #111; }
+        .chat-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+        .chat-bar { padding: 10px 14px; border-top: 1px solid #2a2a3e; background: #1a1a2e; }
+        .chat-bar form { display: flex; gap: 8px; }
+        /* Markdown styles in chat */
+        .md-content h1,.md-content h2,.md-content h3 { color: #7c83ff; margin: 8px 0 4px; font-size: 14px; }
+        .md-content h1 { font-size: 16px; }
+        .md-content p { margin: 4px 0; }
+        .md-content ul,.md-content ol { margin: 4px 0 4px 18px; }
+        .md-content li { margin: 2px 0; }
+        .md-content strong { color: #b8bbff; }
+        .md-content em { color: #ccc; }
+        .md-content blockquote { border-left: 3px solid #7c83ff; padding: 4px 10px; margin: 6px 0; background: rgba(124,131,255,0.08); color: #bbb; font-style: italic; }
+        .md-content code { background: #2a2a3e; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+        .md-content pre { background: #1a1a2e; padding: 8px; border-radius: 6px; overflow-x: auto; margin: 6px 0; }
+        .md-content pre code { background: none; padding: 0; }
+        .md-content hr { border: none; border-top: 1px solid #2a2a3e; margin: 8px 0; }
+        .cite-quote { border-left: 3px solid #7c83ff; padding: 5px 10px; margin: 4px 0; background: rgba(124,131,255,0.06); font-size: 11px; color: #aaa; font-style: italic; max-height: 60px; overflow-y: auto; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div class="topbar">
+    <h1>🛡️ Thesis Defender</h1>
+    <select id="modelSelect"><option>Loading...</option></select>
+    <label class="upload-btn">📄 Upload PDF<input type="file" id="fileInput" accept=".pdf" style="display:none;"></label>
+    <span class="status" id="statusText">Ready</span>
+</div>
+<div class="main">
+    <div class="upload-area" id="uploadArea">
+        <div style="text-align:center">
+            <div style="font-size:64px;margin-bottom:20px">🛡️</div>
+            <p style="font-size:20px;margin-bottom:8px;color:#7c83ff">Thesis Defender</p>
+            <p style="font-size:14px;color:#888">Upload a PDF to start defending your paper</p>
+        </div>
+    </div>
+</div>
+<style>
+    /* Thinking indicator */
+    .thinking-bubble { align-self: flex-start; background: #1e1e2e; padding: 12px 16px; border-radius: 12px 12px 12px 2px; max-width: 80%; font-size: 13px; color: #7c83ff; display: flex; align-items: center; gap: 10px; }
+    .thinking-dots { display: flex; gap: 4px; }
+    .thinking-dots span { width: 7px; height: 7px; background: #7c83ff; border-radius: 50%; animation: bounce 1.4s infinite ease-in-out; }
+    .thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%,80%,100% { transform: scale(0.6); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
+    .thinking-text { animation: fadeMessages 4s infinite; }
+    @keyframes fadeMessages { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+</style>
+<script>
+var currentDocId = null, pdfDoc = null, pageStore = {}, pdfjsLib = null;
+var thinkingEl = null, thinkingInterval = null;
+
+var thinkingMessages = [
+    '🔍 Scanning through pages...',
+    '📖 Reading relevant sections...',
+    '🧠 Analyzing the content...',
+    '📑 Cross-referencing chapters...',
+    '🔎 Finding the best excerpts...',
+    '💡 Building your defense...',
+    '📝 Preparing citations...',
+    '🛡️ Crafting the argument...',
+    '📊 Evaluating evidence...',
+    '🎯 Pinpointing key passages...'
+];
+
+async function initPdfJs() {
+    pdfjsLib = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.9.155/pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.9.155/pdf.worker.min.mjs';
+}
+
+async function loadModels() {
+    try {
+        var res = await fetch('/api/models');
+        var data = await res.json();
+        document.getElementById('modelSelect').innerHTML = data.models.map(function(m) {
+            return '<option value="'+m.name+'">'+m.name+'</option>';
+        }).join('');
+    } catch(e) {
+        document.getElementById('modelSelect').innerHTML = '<option>qwen3-vl:latest</option>';
+    }
+}
+
+async function renderPDF(url) {
+    var panel = document.getElementById('pdfPanel');
+    panel.innerHTML = '';
+    pageStore = {};
+    pdfDoc = await pdfjsLib.getDocument(url).promise;
+    for (var i = 1; i <= pdfDoc.numPages; i++) {
+        var page = await pdfDoc.getPage(i);
+        var scale = 1.4;
+        var viewport = page.getViewport({ scale: scale });
+        var container = document.createElement('div');
+        container.className = 'page-container';
+        container.id = 'page-' + i;
+        container.style.width = viewport.width + 'px';
+        container.style.height = viewport.height + 'px';
+        var label = document.createElement('div');
+        label.className = 'page-label';
+        label.textContent = 'Page ' + i;
+        var canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        container.appendChild(canvas);
+        panel.appendChild(label);
+        panel.appendChild(container);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+
+        // Get text content with positions for highlighting
+        var textContent = await page.getTextContent();
+        var textItems = textContent.items.map(function(item) {
+            // item.transform = [scaleX, skewY, skewX, scaleY, translateX, translateY]
+            // Apply viewport transform to get canvas coordinates
+            var tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+            // tx[0] = effective scaleX, tx[3] = effective scaleY (negative = flipped)
+            var fontSize = Math.sqrt(tx[2] * tx[2] + tx[3] * tx[3]);
+            var x = tx[4];
+            var y = tx[5] - fontSize; // move up by font size since PDF y is at baseline
+            var w = item.width * viewport.scale;
+            return {
+                str: item.str,
+                x: x,
+                y: y,
+                w: w,
+                h: fontSize + 2
+            };
+        });
+
+        pageStore[i] = { container: container, viewport: viewport, textItems: textItems };
+    }
+}
+
+function clearHighlights() {
+    document.querySelectorAll('.highlight-overlay,.text-highlight').forEach(function(el) { el.remove(); });
+}
+
+function normalizeText(s) {
+    return s.replace(/\s+/g, ' ').toLowerCase().trim();
+}
+
+function highlightTextOnPage(pageNum, searchText, citationId) {
+    var pd = pageStore[pageNum];
+    if (!pd || !pd.textItems || !searchText) return false;
+
+    var searchNorm = normalizeText(searchText);
+
+    // Build the full page text from items, tracking which items map to which positions
+    var fullText = '';
+    var itemMap = []; // maps character index in fullText -> textItem
+    pd.textItems.forEach(function(item) {
+        var start = fullText.length;
+        fullText += item.str;
+        for (var k = 0; k < item.str.length; k++) {
+            itemMap.push(item);
+        }
+        fullText += ' ';
+        itemMap.push(null); // space separator
+    });
+
+    var fullNorm = normalizeText(fullText);
+
+    // Try to find the search text (or a significant substring) in the page text
+    var searchChunk = searchNorm.substring(0, 120); // use first ~120 chars
+    var idx = fullNorm.indexOf(searchChunk);
+
+    // If exact match fails, try progressively shorter chunks
+    if (idx === -1 && searchChunk.length > 60) {
+        searchChunk = searchNorm.substring(0, 60);
+        idx = fullNorm.indexOf(searchChunk);
+    }
+    if (idx === -1 && searchChunk.length > 30) {
+        searchChunk = searchNorm.substring(0, 30);
+        idx = fullNorm.indexOf(searchChunk);
+    }
+
+    if (idx === -1) return false;
+
+    // Find which text items are covered by the match
+    var matchEnd = idx + searchChunk.length;
+    var matchedItems = new Set();
+    for (var c = idx; c < matchEnd && c < itemMap.length; c++) {
+        if (itemMap[c]) matchedItems.add(itemMap[c]);
+    }
+
+    if (matchedItems.size === 0) return false;
+
+    matchedItems.forEach(function(item) {
+        var hl = document.createElement('div');
+        hl.className = 'text-highlight';
+        hl.dataset.cid = citationId;
+        hl.style.cssText = 'left:'+item.x+'px;top:'+item.y+'px;width:'+item.w+'px;height:'+item.h+'px;';
+        pd.container.appendChild(hl);
+    });
+
+    return true;
+}
+
+function addHighlight(pageNum, citationId, searchText) {
+    var found = highlightTextOnPage(pageNum, searchText, citationId);
+    if (!found) {
+        // Fallback: band highlight if text matching fails
+        var pd = pageStore[pageNum];
+        if (!pd) return;
+        var overlay = document.createElement('div');
+        overlay.className = 'highlight-overlay';
+        overlay.dataset.cid = citationId;
+        var h = Math.min(70, pd.viewport.height * 0.08);
+        var existing = pd.container.querySelectorAll('.highlight-overlay').length;
+        var y = 8 + existing * (h + 4);
+        overlay.style.cssText = 'left:4%;width:92%;top:'+Math.min(y, pd.viewport.height-h)+'px;height:'+h+'px;';
+        pd.container.appendChild(overlay);
+    }
+}
+
+function scrollToRef(pageNum, citationId) {
+    var el = document.getElementById('page-' + pageNum);
+    if (!el) return;
+
+    // Find the first highlight for this citation to scroll precisely to it
+    var hl = el.querySelector('[data-cid="'+citationId+'"]');
+    if (hl) {
+        var panel = document.getElementById('pdfPanel');
+        var targetY = el.offsetTop + parseInt(hl.style.top || 0) - 100;
+        panel.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
+
+        // Flash all highlights for this citation
+        el.querySelectorAll('[data-cid="'+citationId+'"]').forEach(function(h) {
+            h.classList.add('active');
+            setTimeout(function(){ h.classList.remove('active'); }, 3000);
+        });
+    } else {
+        document.getElementById('pdfPanel').scrollTo({ top: el.offsetTop - 10, behavior: 'smooth' });
+    }
+}
+
+function showThinking() {
+    var c = document.getElementById('chatMessages');
+    thinkingEl = document.createElement('div');
+    thinkingEl.className = 'thinking-bubble';
+    thinkingEl.innerHTML = '<div class="thinking-dots"><span></span><span></span><span></span></div><span class="thinking-text">' + thinkingMessages[0] + '</span>';
+    c.appendChild(thinkingEl);
+    c.scrollTop = c.scrollHeight;
+    var idx = 0;
+    thinkingInterval = setInterval(function() {
+        idx = (idx + 1) % thinkingMessages.length;
+        var txt = thinkingEl.querySelector('.thinking-text');
+        if (txt) txt.textContent = thinkingMessages[idx];
+    }, 2500);
+}
+
+function hideThinking() {
+    if (thinkingInterval) { clearInterval(thinkingInterval); thinkingInterval = null; }
+    if (thinkingEl) { thinkingEl.remove(); thinkingEl = null; }
+}
+
+function addMsg(role, text) {
+    var c = document.getElementById('chatMessages');
+    var d = document.createElement('div');
+    if (role === 'user') {
+        d.style.cssText = 'align-self:flex-end;background:#7c83ff;color:#fff;padding:9px 13px;border-radius:12px 12px 2px 12px;max-width:80%;font-size:13px;white-space:pre-wrap;';
+        d.textContent = text;
+    } else {
+        d.style.cssText = 'align-self:flex-start;background:#1e1e2e;color:#e0e0e0;padding:12px 14px;border-radius:12px 12px 12px 2px;max-width:92%;font-size:13px;line-height:1.6;';
+        d.className = 'md-content';
+        d.innerHTML = marked.parse(text);
+    }
+    c.appendChild(d);
+    c.scrollTop = c.scrollHeight;
+}
+
+function addAnswerWithRefs(answer, citations) {
+    var c = document.getElementById('chatMessages');
+    var w = document.createElement('div');
+    w.style.cssText = 'align-self:flex-start;background:#1e1e2e;color:#e0e0e0;padding:12px 14px;border-radius:12px 12px 12px 2px;max-width:92%;font-size:13px;line-height:1.6;';
+
+    // Render answer as markdown
+    var ad = document.createElement('div');
+    ad.className = 'md-content';
+    ad.innerHTML = marked.parse(answer);
+    w.appendChild(ad);
+
+    if (citations.length > 0) {
+        var rd = document.createElement('div');
+        rd.style.cssText = 'margin-top:10px;padding-top:10px;border-top:1px solid #2a2a3e;';
+        var rh = document.createElement('div');
+        rh.style.cssText = 'font-size:11px;color:#7c83ff;margin-bottom:6px;font-weight:600;';
+        rh.textContent = '📎 References (click to jump to PDF)';
+        rd.appendChild(rh);
+        citations.forEach(function(ci, i) {
+            var refBlock = document.createElement('div');
+            refBlock.style.cssText = 'margin-bottom:8px;';
+
+            // Clickable link
+            var a = document.createElement('a');
+            a.href = '#';
+            a.style.cssText = 'display:block;color:#9ba1ff;font-size:12px;text-decoration:none;cursor:pointer;';
+            a.textContent = '[' + (i+1) + '] Page ' + ci.page_number + ' — ' + ci.section + ' (' + (ci.relevance*100).toFixed(0) + '% match)';
+            a.onclick = function(e) { e.preventDefault(); scrollToRef(ci.page_number, ci._cid); };
+            a.onmouseenter = function() { a.style.color='#fff'; };
+            a.onmouseleave = function() { a.style.color='#9ba1ff'; };
+            refBlock.appendChild(a);
+
+            // Quoted excerpt
+            var quote = document.createElement('div');
+            quote.className = 'cite-quote';
+            var excerpt = ci.text || '';
+            if (excerpt.length > 200) excerpt = excerpt.substring(0, 200) + '...';
+            quote.textContent = '"' + excerpt + '"';
+            refBlock.appendChild(quote);
+
+            rd.appendChild(refBlock);
+        });
+        w.appendChild(rd);
+    }
+    c.appendChild(w);
+    c.scrollTop = c.scrollHeight;
+}
+
+// Upload handler
+document.getElementById('fileInput').addEventListener('change', async function(e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    document.getElementById('statusText').textContent = 'Processing PDF...';
+    var fd = new FormData();
+    fd.append('file', file);
+    try {
+        var res = await fetch('/api/upload', { method: 'POST', body: fd });
+        var data = await res.json();
+        if (data.error) { alert(data.error); return; }
+        currentDocId = data.doc_id;
+
+        // Replace upload area with workspace
+        document.getElementById('uploadArea').style.display = 'none';
+        var mainEl = document.querySelector('.main');
+        var ws = document.createElement('div');
+        ws.id = 'workspace';
+        ws.style.cssText = 'display:flex;flex:1;overflow:hidden;';
+        ws.innerHTML = '<div class="pdf-panel" id="pdfPanel"></div>'
+            + '<div class="chat-side">'
+            + '<div id="docInfo" style="padding:10px 14px;background:#1a1a2e;border-bottom:1px solid #2a2a3e;font-size:12px;color:#aaa"></div>'
+            + '<div class="chat-messages" id="chatMessages"></div>'
+            + '<div class="chat-bar"><form id="askForm">'
+            + '<input id="questionInput" placeholder="Ask about your thesis..." style="flex:1;background:#2a2a3e;border:1px solid #3a3a4e;color:#e0e0e0;padding:9px 12px;border-radius:8px;font-size:13px;outline:none">'
+            + '<button type="submit" style="background:#7c83ff;color:#fff;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-size:13px">Ask</button>'
+            + '</form></div></div>';
+
+        // Remove old workspace placeholder if exists
+        var oldWs = document.getElementById('workspace');
+        if (oldWs) oldWs.remove();
+        mainEl.appendChild(ws);
+
+        document.getElementById('docInfo').textContent = '📄 ' + data.filename + ' — ' + data.pages + ' pages, ' + data.chunks_indexed + ' chunks';
+        await renderPDF(URL.createObjectURL(file));
+        document.getElementById('statusText').textContent = 'Ready';
+        addMsg('assistant', 'PDF loaded! ' + data.chunks_indexed + ' chunks indexed from ' + data.pages + ' pages. Ask me anything about your paper. 🛡️');
+        document.getElementById('askForm').addEventListener('submit', handleAsk);
+    } catch(err) {
+        alert('Upload failed: ' + err.message);
+        document.getElementById('statusText').textContent = 'Error';
+    }
+});
+
+async function handleAsk(e) {
+    e.preventDefault();
+    var input = document.getElementById('questionInput');
+    var q = input.value.trim();
+    if (!q || !currentDocId) return;
+    addMsg('user', q);
+    input.value = '';
+    input.disabled = true;
+    document.getElementById('statusText').textContent = 'Analyzing...';
+    clearHighlights();
+    showThinking();
+    try {
+        var model = document.getElementById('modelSelect').value;
+        var res = await fetch('/api/ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ doc_id: currentDocId, question: q, model: model, n_results: 5 })
+        });
+        var data = await res.json();
+        hideThinking();
+        if (data.error) { addMsg('assistant', '⚠️ ' + data.error); }
+        else {
+            var cites = data.citations || [];
+            cites.forEach(function(c, i) {
+                c._cid = 'c' + Date.now() + '-' + i;
+                addHighlight(c.page_number, c._cid, c.text);
+            });
+            addAnswerWithRefs(data.answer, cites);
+            // Auto-scroll PDF to first citation
+            if (cites.length > 0) scrollToRef(cites[0].page_number, cites[0]._cid);
+        }
+    } catch(err) {
+        hideThinking();
+        addMsg('assistant', '⚠️ ' + err.message);
+    }
+    input.disabled = false;
+    input.focus();
+    document.getElementById('statusText').textContent = 'Ready';
+}
+
+initPdfJs();
+loadModels();
+</script>
+</body>
+</html>
